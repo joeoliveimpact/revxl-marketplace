@@ -348,8 +348,9 @@ def case_render(root, args):
         # Keep an explicit simple style equal in both renders.
         bm["edit_style"] = {"style": "punch-in", "punch_scale": 1, "moves": {"opening_settle": False, "follow_cam": False}}
         bm["caption_style"] = {"style": "none"}
-        motion.write(reel / compose.SEND, bm)
+        # The cut first: a Send older than its cut is refused (sent_for_another_cut).
         motion.write(reel / "work/cuts.json", cut_doc(tuple(range(150, 1800, 150)), 1800))
+        motion.write(reel / compose.SEND, bm)
         shutil.rmtree(reel / "sound", ignore_errors=True)
         inp = compose.load_inputs(reel)
         compose.probe_inputs(inp)
@@ -420,6 +421,12 @@ try {
  await page.goto(job.url,{waitUntil:'load'}); await page.waitForFunction('window.Hub && Hub.ready');
  await page.click('#tab-beat-map');
  let frame=await (await page.waitForSelector('iframe')).contentFrame();
+ async function openLine() {
+  await frame.waitForSelector('#send:not([disabled])');
+  await frame.click('#storyboard .tile');
+  await frame.$eval('#more', e => { e.open = true; });
+ }
+ await openLine();
  await frame.waitForSelector('#transition-0');
  need(await frame.$eval('#transition-0', e=>e.value)==='', 'a transition was selected automatically');
  await frame.select('#transition-0','flash');
@@ -431,6 +438,7 @@ try {
  await page.reload({waitUntil:'load'}); await page.waitForFunction('window.Hub && Hub.ready');
  await page.click('#tab-beat-map');
  frame=await (await page.waitForSelector('iframe')).contentFrame();
+ await openLine();
  await frame.waitForSelector('#transition-0');
  need(await frame.$eval('#transition-0', e=>e.value)==='flash', 'saved transition type did not reload');
  need(await frame.$eval('#transition-at_cut_frame-0', e=>e.value)==='120', 'saved transition cut did not reload');

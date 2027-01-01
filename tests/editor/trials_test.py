@@ -405,7 +405,7 @@ def case_hub(root):
                                  {"id": "t2", "change": "grade", "description": "Colour look: warm",
                                   "file": "trials/t2/trial.mp4"}]})
         p.refresh()
-        actions = [{"do": "click", "sel": "#tab-trials"},
+        actions = [hub_test.MORE, {"do": "click", "sel": "#tab-trials"},
                    {"do": "frame", "sel": "#panel iframe", "wait": "#versions video"}]
         note_actions = []
         for index, (text, allowed) in enumerate(WORDING_CASES):
@@ -430,7 +430,7 @@ def case_hub(root):
         selection = trials.read(reel / "trials-selection.json")
         ck("keep/skip and note Send", selection["versions"] == [
             {"id": "t1", "choice": "keep", "note": "Clear opening"}, {"id": "t2", "choice": "skip", "note": ""}])
-        p.browse([{"do": "set", "sel": "#request-detail", "value": "Three openings from these words"},
+        p.browse([hub_test.MORE, {"do": "set", "sel": "#request-detail", "value": "Three openings from these words"},
                   {"do": "click", "sel": "[data-skill=trial]"},
                   {"do": "waitFn", "js": "Hub.pending===0"}])
         request = trials.read(reel / "hub-requests.json")[-1]

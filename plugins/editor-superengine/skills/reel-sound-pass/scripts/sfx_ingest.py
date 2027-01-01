@@ -30,7 +30,7 @@ from safe_fetch import download, write_new  # noqa: E402
 INDEX = "library-index.json"
 TRIM_DB, KEEP_S = -50.0, 0.01
 NO_LIBRARY = "There is no sound library yet, so the mix will be voice only."
-# Joe 12.14.26: removed from the pack as bad, mislabelled sounds. Drop them wherever an install still has them.
+# Removed from the pack as bad, mislabelled sounds. Drop them wherever an install still has them.
 RETIRED = ("count-tick.mp3", "swish-hit-short.mp3")
 
 
@@ -63,7 +63,7 @@ def drop_retired(lib):
 def pack_owned(row, have):
     """True when the index row came from a pack fetch (sha256 only; add() also records measurements) and the
     file on disk is unchanged since, so a newer pack may replace it."""
-    return bool(row) and set(row) == {"sha256"} and row["sha256"] == have
+    return bool(row) and set(row) - {"name"} == {"sha256"} and row["sha256"] == have
 
 
 def replace_file(dest, data):

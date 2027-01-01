@@ -1,7 +1,7 @@
 # The motion bar: what a built graphic must look like
 
 Every graphic Claude builds for a reel (the opening look and one scene per beat sketch) is held to this bar.
-The Motion review board shows short labels under each card; use the questions here to judge the result.
+The Motion review (Watch it move) board shows short labels under each card; use the questions here to judge the result.
 The visual advice guides taste; the scene-area and caption-band rules are machine-checked.
 Say scene, camera move and rest point to the user; never world, hold, loop or sha256. Follow
 [What the user hears](../../editor-start-here/references/what-the-user-hears.md).

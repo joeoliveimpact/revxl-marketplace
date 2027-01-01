@@ -15,7 +15,7 @@
      "stack": [{"temp": 0.25, "con": 0.04, "sat": 0.04}]},
     {"id": "punchy", "name": "Punchy", "why": "deeper contrast and richer colour",
      "stack": [{"con": 0.2, "sat": 0.15}]},
-    {"id": "soft-matte", "name": "Soft matte", "why": "lifted blacks, softer contrast, calmer colour",
+    {"id": "soft-matte", "name": "Soft fade", "why": "lifted blacks, softer contrast, calmer colour",
      "stack": [{"con": -0.1, "sat": -0.1, "mat": 0.35}]},
     {"id": "mono", "name": "Mono", "why": "black and white with a little contrast", "neutral": true,
      "stack": [{"sat": -1.0, "con": 0.1}]}

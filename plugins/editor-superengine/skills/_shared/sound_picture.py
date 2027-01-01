@@ -22,7 +22,7 @@ def find_picture(reel, video=None):
     selection = reel / 'motion-review-selection.json'
     if selection.is_file():
         # Use the Cockpit's actual Motion rule, including review freshness and explicit none.
-        motion = next(s['rule'] for s in cockpit_rules()[0] if s['name'] == 'Motion')
+        motion = next(s['rule'] for s in cockpit_rules()[0] if s['name'] == 'Watch it move')
         if stage_done(motion, {}, reel):
             since = max(since, selection.stat().st_mtime_ns)
     previews = [p for p in (reel / 'renders').glob('* Preview 720p - *.mp4')

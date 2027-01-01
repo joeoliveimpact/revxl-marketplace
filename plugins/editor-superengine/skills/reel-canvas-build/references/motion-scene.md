@@ -63,7 +63,7 @@ Each `path` is a filename, with no directory components; bytes must match the di
 
 This minimal full-area scene is a checker-valid starting point, not a finished look. It keeps all paint
 above its caption strip. Adapt the id, source, duration, slots, camera and word timings to the real beat,
-then run the checks and Motion review in Build motion. `place` fills slots with the beat's first spoken
+then run the checks and Motion review (Watch it move) in Build motion. `place` fills slots with the beat's first spoken
 words that fit, not the scene defaults; params start empty and use scene defaults. To show other text,
 write the matching scene id and every slot under `beat.scene.slots` in both Beat Map files before `place`;
 it keeps them. A required slot whose first word cannot fit refuses placement.

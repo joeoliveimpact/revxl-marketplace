@@ -10,6 +10,7 @@
     <script src="./vendor/gsap.min.js"></script>
     <style>
       @font-face { font-family: "Inter"; src: url("./fonts/Inter-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
       * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body { width: {{W}}px; height: {{H}}px; overflow: hidden; background: #000000; }
       #main { position: relative; width: {{W}}px; height: {{H}}px; overflow: hidden; }
@@ -19,6 +20,10 @@
       #hook { position: absolute; left: {{HOOK_X}}px; top: {{HOOK_Y}}px; width: {{HOOK_W}}px; z-index: 450;
               font-family: "Inter"; font-weight: 400; font-size: {{HOOK_SIZE}}px; line-height: 1.15; color: #ffffff;
               text-align: center; overflow-wrap: anywhere; text-shadow: {{HOOK_SHADOW}}; }
+      /* a title moved off the face lies over hands and desk: bolder, on the captions' quiet dark backing */
+      .plain-hook.moved { font-weight: 700; }
+      .plain-hook.moved span { display: inline-block; margin: -0.14em 0; padding: 0.14em 0.35em; border-radius: 0.3em; background: rgba(10, 12, 18, 0.62);
+              text-wrap: balance; }
       /* taste: 40px blur and a little shade keep the fill behind the contained picture. */
       .band video.broll-back { filter: blur(40px) brightness(0.75); object-fit: cover; }
       .band video.broll-front { object-fit: contain; }

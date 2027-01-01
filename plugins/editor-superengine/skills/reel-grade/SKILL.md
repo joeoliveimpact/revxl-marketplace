@@ -10,7 +10,7 @@ Match the colour of takes from different recordings and set the reel's look. It 
 ## Output contract (every run, in this order)
 
 1. The choices picture in the chat, then the message the script printed under `MESSAGE:`, word for word, nothing added. Then stop for the reply.
-2. After a reply that picks (or, from the Grade Board, after the yes): the graded video.
+2. After a reply that picks (or, from the Grade Board (Colour), after the yes): the graded video.
 3. A last line: what the user does next, or what still stops the grade.
 4. On a failure you can't fix in two tries: what went wrong in plain words, then the failure report below.
 
@@ -73,7 +73,7 @@ Look at `videos/<reel>/grade/choices.jpg` first: eyes shut or mouth mid-word, ru
 
 Auto edit (house-rules section 5): take the suggested letter yourself and go on.
 
-**Grade Board (on request).** Not measured yet: do step 1 first, or the board opens empty. `<editor python> -X utf8 -I "<scripts>/looks_sheet.py" --reel-dir videos/<reel>` makes the contact sheet of every look. Start the board server and open the Grade Board inside the hub (`board=grade-board`, Full view), as `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md` step 3 says; the user picks and presses Send. Then `<editor python> -X utf8 -I "<scripts>/grade_from_selection.py" --reel-dir videos/<reel>` bakes it and writes `grade.json`; exit 1 names the problem in one line. Say the pick in plain words (colour, strength, suggested fix on or off) and ask "Burn this grade into the video? Say yes to go ahead."
+**Colour (the Grade Board, on request).** Not measured yet: do step 1 first, or the board opens empty. `<editor python> -X utf8 -I "<scripts>/looks_sheet.py" --reel-dir videos/<reel>` makes the contact sheet of every look. Start the board server and open the Grade Board inside the hub (`board=grade-board`, Full view), as `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md` step 3 says; the user picks, presses **Looks right, send** and types go. Then `<editor python> -X utf8 -I "<scripts>/grade_from_selection.py" --reel-dir videos/<reel>` bakes it and writes `grade.json`; exit 1 names the problem in one line. Say the pick in plain words (the look by its name, so `soft-matte` is "Soft fade"; strength; suggested fix on or off) and ask "Burn this grade into the video? Say yes to go ahead."
 
 ### 4. Burn it in, only on a pick or a yes
 
@@ -101,7 +101,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
 2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
    apostrophe from them, and use no script names:
 
-`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.5 --skill reel-grade --step '<measure, match, choices, pick, board, bake or apply>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
+`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.6 --skill reel-grade --step '<measure, match, choices, pick, board, bake or apply>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

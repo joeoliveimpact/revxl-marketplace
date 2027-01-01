@@ -1,7 +1,8 @@
 """The one validator for what the Beat Map and Sketches boards save (stdlib only).
 
 A beat is one stretch of the cut: {id, start_f, end_f, speech_anchor, layout, value,
-scene, broll, transition}, timed in output frames, with an optional boolean cover_face choice.
+scene, broll, transition}, timed in output frames, with an optional boolean cover_face choice and an
+optional `you` (how the speaker shows over footage or a graphic; absent = the camera picture as usual).
 Word marks [{w, mark}] tag words of the cut's word list (w = list position) as num, key, emph or cta. The beat map document
 (videos/<reel>/beat-map.state.json) holds the beats, marks, Claude's proposed picks and user
 notes; the sketches document (videos/<reel>/sketches.state.json) holds the rough preview, the
@@ -19,6 +20,7 @@ import math
 import re
 import sys
 import tempfile
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
@@ -35,14 +37,20 @@ MARKS = ("num", "key", "emph", "cta")  # H-M20's fixed set, meanings below
 # emph = a word to stress (S6c word punches and S8 captions read emph/key as suggestions)
 # cta  = a call-to-action word
 BEAT_KEYS = ("id", "start_f", "end_f", "speech_anchor", "layout", "value", "scene", "broll", "transition")
-OPTIONAL_BEAT_KEYS = ("cover_face",)
+OPTIONAL_BEAT_KEYS = ("cover_face", "you")
+YOU = ("front", "box", "below", "hidden")
+YOU_SHOWN = ("front", "box", "below")  # these draw the speaker's cutout; "hidden" lets the pictures cover them
+FOCUS = ("top", "middle", "bottom")  # where the subject sits in the picture behind a front speaker
+PLACES = ("full", "top", "card")  # where footage sits; absent = full
 ANCHOR_KEYS = ("text", "w0", "w1")
 MARK_KEYS = ("w", "mark")
 MAP_KEYS = ("schema", "reel", "fps", "words", "beats", "word_marks", "proposed", "notes", "needs", "sent_at",
-            "edit_style", "caption_style", "loops", "transitions", "cta_reminder", "holds", "broll_masks")
-OPTIONAL_MAP_KEYS = ("edit_style", "caption_style", "loops", "transitions", "cta_reminder", "holds", "broll_masks")  # Optional document choices; old Sends stay valid.
+            "edit_style", "caption_style", "loops", "transitions", "cta_reminder", "holds", "broll_masks", "cut")
+OPTIONAL_MAP_KEYS = ("edit_style", "caption_style", "loops", "transitions", "cta_reminder", "holds", "broll_masks", "cut")  # Optional document choices; old Sends stay valid.
 PROPOSED_KEYS = ("layout", "value", "shows", "why")  # Claude's original pick per beat; the board highlights changes
-OPTIONAL_PROPOSED_KEYS = ("check",)  # A plain reason to review a beat; absent in old files.
+# check: a plain reason to review a beat. job/pick/alts: written by auto_pick.py. All absent in old files.
+OPTIONAL_PROPOSED_KEYS = ("check", "job", "pick", "alts")
+PICK_KEYS = ("layout", "value", "scene", "broll")  # the beat fields a pick fills in
 DEFAULT_WORDS = "work/edit_map.cut.json"  # H-S4b-5: re-transcribed cut words, S3 edit-map shape, index from 0
 SKETCHES_KEYS = ("schema", "reel", "rough", "directions", "pick", "sketches", "note", "sent_at", "locked_at", "scenes", "storyboard")
 DIRECTION_KEYS = ("id", "name", "why", "frames", "note")  # the user picks ONE direction
@@ -50,7 +58,7 @@ SKETCH_KEYS = ("id", "beat", "title", "media", "note")  # one per-beat preview
 SHOW_MAX = 60  # longest bad value quoted in a message, so one bad blob can't flood the output
 # scene is null or {id: non-empty str, slots: {str: str}, params?: {str: number|str|bool}}.
 # Scene files, transcript numbers and duration are checked by scene_check, independently of this shape.
-# broll is null or {src, in, out, fit, ledger_id}; frames are at the cut's fps.
+# broll is null or {src, in, out, fit, ledger_id, place?}; frames are at the cut's fps.
 # transition (G5) follows transitions.MENU; cut membership is checked at render time.
 
 
@@ -94,6 +102,20 @@ def _norm(text):
     """Case, punctuation and spacing don't count; the words themselves do."""
     s = " ".join(text.split()).casefold().replace("’", "'")
     return " ".join("".join(c for c in s if c.isalnum() or c in " '").split())
+
+
+def said_key(text):
+    """What a sentence says, for carrying a user's choices to it: _norm, but "$50", "50%", "-5" and "4.5" stay apart
+    from "50", "5" and "45". The board's plain() matches."""
+    s = " ".join(text.split()).casefold().replace("’", "'").replace("−", "-")
+    def kept(i, c):
+        after = s[i + 1:i + 2]
+        if c == ".":
+            return after.isdigit()
+        if c in "-+":   # a sign, not a hyphen or a range
+            return (after.isdigit() or after != "" and unicodedata.category(after) == "Sc") and not s[:i][-1:].isalnum()
+        return c.isalnum() or c in " '%" or unicodedata.category(c) == "Sc"
+    return " ".join("".join(c for i, c in enumerate(s) if kept(i, c)).split())
 
 
 def _iso_problems(v, where):
@@ -143,9 +165,13 @@ def broll_problems(broll, where="broll"):
     """A whole-frame source range; beat_problems checks its length against the beat."""
     if broll is None:
         return []
-    out = _keys(broll, ("src", "in", "out", "fit", "ledger_id"), where)
+    out = _keys(broll, ("src", "in", "out", "fit", "ledger_id", "place", "focus"), where, ("place", "focus"))
     if not isinstance(broll, dict):
         return out
+    if "place" in broll and broll["place"] not in PLACES:
+        out.append(f"{where}.place {_show(broll['place'])} is not a place for footage; use full, top or card")
+    if "focus" in broll and broll["focus"] not in FOCUS:
+        out.append(f"{where}.focus {_show(broll['focus'])} is not where a subject sits; use top, middle or bottom")
     out += _rel_path_problems(broll.get("src"), where + ".src")
     for k in ("in", "out"):
         if not (_is_int(broll.get(k)) and broll[k] >= 0):
@@ -156,6 +182,33 @@ def broll_problems(broll, where="broll"):
         out.append(f"{where}.fit must be cover or blur-fill; pick one")
     if not (isinstance(broll.get("ledger_id"), str) and re.fullmatch(r"f\d{2,}", broll["ledger_id"])):
         out.append(f"{where}.ledger_id must name a footage row like f01; ingest the clip first")
+    return out
+
+
+def you_problems(beat, where="beat"):
+    """Combinations of `you` that can't work, from the beat alone (what a graphic covers is checked at render)."""
+    if "you" not in beat:
+        return []
+    you = beat["you"]
+    if you not in YOU:
+        return [f"{where}.you {_show(you)} is not a way to show yourself; use one of {', '.join(YOU)}, or leave it out"]
+    out = []
+    broll, scene = beat.get("broll"), beat.get("scene")
+    if beat.get("layout") != "full":
+        out.append(f"{where}: '{you}' works with the full layout only; set this line's layout to full")
+    if you == "below" and broll is None:
+        out.append(f"{where}: 'below' puts footage up top and you under it, so it needs footage; add footage or pick front or box")
+    elif you == "below" and isinstance(broll, dict) and broll.get("place") == "card":
+        out.append(f"{where}: 'below' needs the footage across the top; set the footage to top, or pick front or box for a card")
+    elif broll is None and scene is None:
+        out.append(f"{where}: there is nothing behind you on this line; add footage or a graphic" if you in YOU_SHOWN else
+                   f"{where}: nothing covers you on this line; add footage or a full screen graphic")
+    params = scene.get("params") if isinstance(scene, dict) else None
+    if isinstance(params, dict) and params.get("stage") in ("light", "dark"):
+        out.append(f"{where}: that graphic already puts you in a window; take '{you}' off or change the graphic's stage")
+    t = beat.get("transition")
+    if you in YOU_SHOWN and isinstance(t, dict) and transitions.MENU.get(t.get("type"), {}).get("kind") == "overlay":
+        out.append(f"{where}: a {t['type']} would move the picture out from under you; take the transition off this line")
     return out
 
 
@@ -199,6 +252,7 @@ def beat_problems(beat, words=None, *, where="beat", fps=None):
                     if _norm(a["text"]) != _norm(said):
                         out.append(f"{where}.speech_anchor.text {_show(a['text'])} does not match words "
                                    f"{a['w0']}..{a['w1']} {_show(said)}; use those words or fix w0/w1")
+    out += you_problems(b, where)
     if "layout" in b and b["layout"] not in LAYOUTS:
         out.append(f"{where}.layout {_show(b['layout'])} is not a layout; use one of {', '.join(LAYOUTS)}")
     if "value" in b and not (b["value"] is None or _is_num(b["value"])):
@@ -285,11 +339,29 @@ def _proposed_value_problems(v, where):
     for k in ("shows", "why"):
         if not isinstance(v[k], str):
             out.append(f"{where}.{k} {_show(v[k])} is not text; use a string")
+    if "job" in v and not isinstance(v["job"], str):
+        out.append(f"{where}.job {_show(v['job'])} is not text; use a string")
+    if "pick" in v and not isinstance(v["pick"], dict):
+        out.append(f"{where}.pick {_show(v['pick'])} is not an object; use one or leave it out")
+    if "alts" in v and not (isinstance(v["alts"], list) and all(isinstance(a, str) for a in v["alts"])):
+        out.append(f"{where}.alts {_show(v['alts'])} is not a list of names; use one or leave it out")
     if "check" in v:
         check = v["check"]
         if not (isinstance(check, str) and "\n" not in check and "\r" not in check and 1 <= len(check.strip()) <= 200):
             out.append(f"{where}.check must be one line of text with 1 to 200 characters after trimming")
     return out
+
+
+def users_choice(beat, proposed):
+    """True when the beat no longer matches what Claude put there, so a re-pick must leave it alone."""
+    if beat.get("transition") is not None:
+        return True
+    proposed = proposed if isinstance(proposed, dict) else {}
+    pick = proposed.get("pick")
+    if not isinstance(pick, dict):  # Claude's plan sets only the layout and number
+        pick = {k: proposed.get(k, beat.get(k)) for k in ("layout", "value")}
+    # `you` is compared on its own: PICK_KEYS are keys every pick has, and old picks have no `you`.
+    return any(beat.get(k) != pick.get(k) for k in PICK_KEYS + ("you",))
 
 
 def _note_value_problems(v, where):
@@ -389,6 +461,41 @@ def broll_masks_problems(masks):
                                     or not 0 <= box["from"] < box["to"]):
                 out.append(f"{where} must start at zero or later and before it ends; set its times again.")
     return out
+
+
+def cut_stamp(cuts):
+    """What a cut plays, as the Beat Map keeps it: the same cut written again matches, a re-cut doesn't."""
+    return {"speed": cuts.get("speed", 1.0),
+            "segments": [[s.get("take", 1), s.get("src_in_f"), s.get("src_out_f")] for s in cuts["segments"]]}
+
+
+def off_their_words(beats, timed_words, fps):
+    """True when a line no longer starts where its first word is said: how a map made before `cut` was kept shows a
+    re-cut that only moved the timing. ponytail: 0.2 s slack for a word list transcribed again."""
+    first = next((b for b in beats if b.get("layout") != "overlay"), None)   # it starts at 0, whenever it is said
+    try:
+        return any(abs(b["start_f"] - timed_words[b["speech_anchor"]["w0"]]["start"] * fps) > 0.2 * fps
+                   for b in beats if b is not first)
+    except (KeyError, IndexError, TypeError):
+        return False
+
+
+def sent_for_another_cut(reel, bm, name="beat-map-selection.json"):
+    """True when the Send (or the saved map `name`) was made on another cut than work/cuts.json plays: a graphic must
+    not arrive over another sentence. A map from before the cut was kept in it is judged by its words and timing, and only when the cut list
+    is newer than it. Unreadable files answer False: the checks after this say what's wrong."""
+    try:
+        cuts = json.loads((reel / "work" / "cuts.json").read_text(encoding="utf-8"))
+        if "cut" in bm:
+            return bm["cut"] != cut_stamp(cuts)
+        if (reel / "work" / "cuts.json").stat().st_mtime_ns <= (reel / name).stat().st_mtime_ns:
+            return False
+        heard = json.loads((reel / DEFAULT_WORDS).read_text(encoding="utf-8"))["words"]
+        said = lambda a: " ".join(w["word"].strip() for w in heard[a["w0"]:a["w1"] + 1])  # noqa: E731
+        return (any(said_key(b["speech_anchor"]["text"]) != said_key(said(b["speech_anchor"]))
+                    for b in bm["beats"]) or off_their_words(bm["beats"], heard, bm["fps"]))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
 
 
 def beat_map_problems(doc, words=None, timed_words=None):

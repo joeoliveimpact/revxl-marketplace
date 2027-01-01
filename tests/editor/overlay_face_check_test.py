@@ -58,12 +58,21 @@ def main():
         ck("mouth overlap: one timed card block", len(rows) == 1 and rows[0]["check"] == "card-on-face"
            and rows[0]["level"] == "block" and rows[0]["at"] == 1.0, rows)
         ck("mouth overlap: beat and displayed card name", len(rows) == 1 and
-           rows[0]["msg"] == "The Cta reminder card covers your eyes or mouth on beat 1.", rows)
+           rows[0]["msg"] == "The Cta reminder card covers your eyes or mouth on line 1.", rows)
         board = (PLUGIN / "skills/reel-canvas-build/boards/beat-map/index.html").read_text(encoding="utf-8")
         label = re.search(r'class: "remove-scene", text: "([^"]+)"', board).group(1)
         ck("advice quotes the board's exact button label", len(rows) == 1 and
-           f'press "{label}"' in rows[0]["advice"] and "open beat 1" in rows[0]["advice"], rows)
+           f'press "{label}"' in rows[0]["advice"] and "tap line 1" in rows[0]["advice"], rows)
         ck("grouped refusal keeps card advice", len(rows) == 1 and rows[0]["advice"] in compose.qa_block_lines(rows)[0])
+        under = dict(beat, id="under", start_f=0, scene=None, speech_anchor={"w0": 0, "w1": 0, "text": "Hi"})
+        over = dict(beat, layout="overlay")
+        save(reel / "beat-map-selection.json", dict(fps=30, beats=[under, over]))
+        ctx["beats"] = [under, over]
+        found = overlay.run(ctx)
+        ck("a card lying over a line is named by that line, not by its beat", len(found) == 1
+           and found[0]["msg"].endswith("on line 1.") and "tap line 1" in found[0]["advice"], found)
+        save(reel / "beat-map-selection.json", dict(fps=30, beats=[beat]))
+        ctx["beats"] = [beat]
         cover = dict(id="cover", start_f=30, end_f=150, layout="full", scene=None,
                      broll={"fit": "cover"})
         for fit in ("cover", "blur-fill"):
@@ -84,22 +93,19 @@ def main():
              style={"style": "punch-in"}, keys=[dict(f=0, scale=1, ox=.5, oy=.5, layout="full")], tweens=[]))
         save(reel / "beat-map-selection.json", dict(fps=30, beats=[beat]))
         ctx["beats"] = [beat]
-        param_label = re.search(r'text: param\.(\w+) \+ \(locked \? "[^"]*" : ""\)', board).group(1)
-        catalog_scene = next(s for s in scene_fill.catalog() if s["id"] == scene["id"])
-        reset_param = next(p for p in catalog_scene["params"] if p["name"] == "dy")
+        assert 'text: paramName(param.name) +' in board
         # dy is editable, so the board uses the param field without the locked-control suffix.
-        reset_label = reset_param[param_label]
+        reset_label = re.search(r'PARAM_NAMES = \{dy: "([^"]+)"', board).group(1)
         for dy in (-200, 200, 0):
             scene["params"]["dy"] = dy
             measured([80, 1150, 600, 1320])
             found = overlay.run(ctx)
             ck(f"explicit dy {dy}: reset advice only for non-zero moves", len(found) == 1 and
-               (f'or set "{reset_label}" back to 0 on that beat so the card can be moved for you.'
+               (', or press "Just me on screen" and pick it again so Claude places it.'
                 in found[0]["advice"]) == (dy != 0), found)
             if dy != 0:
-                quoted = re.search(r'or set "([^"]+)" back to 0', found[0]["advice"]) if len(found) == 1 else None
-                ck("reset advice quotes the board-rendered number control", quoted is not None and
-                   quoted.group(1) == reset_label and reset_param["type"] == "number", found)
+                ck("reset advice names a button the board has", 'text: "Just me on screen"' in board and
+                   reset_label == "Move it up or down" and "back to 0" not in found[0]["advice"], found)
         del scene["params"]["dy"]
         measured([80, 250, 600, 420])
         ck("clear box", overlay.run(ctx) == [])

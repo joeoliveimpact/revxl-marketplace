@@ -122,17 +122,17 @@ const R3 = { ...R2, 'tweak-selection.json': f(3), 'work/edl.json': f(3) }
 const R4 = { ...R3, 'beat-map.state.json': json(2, { sent_at: '2026-11-02T10:00:00Z' }), 'sketches.state.json': json(2, {}) }
 const R5 = { ...R4, 'sketches.state.json': json(2, { locked_at: '2026-11-02T11:00:00Z' }),
   'motion/review/review.json': json(2, { cards: [] }), 'motion-review-selection.json': json(2, { sections: [{ leave: true }] }) }
-const R6 = { ...R5, 'sound-selection.json': f(1) }
+const R6 = { ...R5, 'sound-selection.json': f(1), 'sound/final.mp4': f(1) }   // the Send, mixed
 const R7 = { ...R6, 'renders/r7 Master - 11.03.26.mp4': f(1) }
 /** name, files, the current stage's index, the stage names done. */
 export const WALK: [string, Record<string, F>, number][] = [
   ['r0', { 'notes.md': f(1), 'raw/': dir }, 0],
   ['r1', R1, 1],
   ['r2', R2, 2],
-  ['r3', R3, 4],
-  ['r4', R4, 5],
-  ['r5', R5, 7],
-  ['r6', R6, 8],   // Grade skipped: Master is next
-  ['r7', R7, 9],
+  ['r3', R3, 4],   // What's on screen: the pictures
+  ['r4', R4, 4],   // What's on screen: the opening look
+  ['r5', R5, 5],
+  ['r6', R6, 6],   // Colour skipped: Finish, the final video
+  ['r7', R7, 6],   // Finish: posting it
 ]
 export const walk = (i: number): Tree => ({ ...CONFIG_FILE, ...reel(WALK[i]![0], WALK[i]![1]) })

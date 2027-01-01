@@ -159,7 +159,7 @@ def main():
     cuts = dict(fps=fps, speed=speed, segments=combined,
                 takes={n: {k: sources[n][k] for k in ("raw", "work")} for n in sorted(sources, key=int)})
     rt.record_masters(work, cuts)
-    (work / "cuts.json").write_bytes((json.dumps(cuts, indent=1) + "\n").encode("utf-8"))
+    rt.write_cut_list(work / "cuts.json", cuts)
     for name in ("gap-plan.txt", "listen.txt"):
         text = "\n\n".join("Take %s, run %d\n%s" % (n, k, (work / "runs" / ("r%02d" % k) / name).read_text(encoding="utf-8"))
                              for k, (n, _) in enumerate(runs, 1))
@@ -176,8 +176,11 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as e:
-        print(str(e).strip().splitlines()[0] or "the take step could not finish", file=sys.stderr)
-        sys.exit(2)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared"))
+    from heavy_job import working_run
+    with working_run("Finding your best takes"):
+        try:
+            main()
+        except Exception as e:
+            print(str(e).strip().splitlines()[0] or "the take step could not finish", file=sys.stderr)
+            sys.exit(2)

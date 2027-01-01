@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[
+  {"id": "question", "type": "string", "label": "Question", "default": "What do they look for first?"},
+  {"id": "t1", "type": "number", "label": "Lands at t1", "default": 1.8},
+  {"id": "stage", "type": "string", "label": "Where", "default": "chest"},
+  {"id": "accent", "type": "color", "label": "Accent", "default": "#2457F5"},
+  {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
+  {"id": "quiet", "type": "boolean", "label": "Captions off", "default": true},
+  {"id": "dy", "type": "number", "label": "Move up or down", "default": 0}
+]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="./vendor/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; }
+      #search-box { position: relative; width: 1080px; height: 1920px; z-index: 400; font-family: "Inter"; font-weight: 900; color: #121419; --accent: #2457F5; --on: #ffffff; }
+      #search-box .area { position: absolute; left: 60px; top: 950px; width: 900px; height: 440px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
+      #search-box .card { position: relative; width: 860px; border-radius: 44px; background: linear-gradient(180deg, #FFFDF8 0%, #F3EDE1 100%); box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.95), 0 8px 0 -2px #CBC2AF, 0 5px 10px rgba(6, 4, 14, 0.46), 0 34px 80px rgba(6, 4, 14, 0.42); }
+      #search-box .fit { overflow-wrap: normal; text-wrap: balance; }
+      #search-box .st { display: none; position: absolute; }
+      #search-box .back { left: 0; top: 0; width: 1080px; height: 1920px; }
+      #search-box .bg { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+      #search-box .glow { position: absolute; left: -260px; top: -200px; width: 1600px; height: 1500px; }
+      #search-box .frame { left: 26px; width: 1028px; border: 14px solid; border-radius: 74px; }
+      #search-box.light .back { clip-path: path(evenodd, "M0 0H1080V1920H0Z M100 790H980A60 60 0 0 1 1040 850V1820A60 60 0 0 1 980 1880H100A60 60 0 0 1 40 1820V850A60 60 0 0 1 100 790Z"); }
+      #search-box.light .bg { background: linear-gradient(165deg, #F4F0E7 0%, #E6E0D3 55%, #CFC8B8 100%); }
+      #search-box.light .glow { background: radial-gradient(closest-side, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0)); }
+      #search-box.light .frame { top: 776px; height: 1118px; border-color: #FFFFFF; box-shadow: 0 16px 30px rgba(30, 22, 10, 0.24), 0 60px 120px -20px rgba(30, 22, 10, 0.55), inset 0 6px 18px rgba(0, 0, 0, 0.35); }
+      #search-box.light .card { box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.95), 0 8px 0 -2px #CBC2AF, 0 5px 10px rgba(30, 22, 10, 0.14), 0 30px 64px rgba(30, 22, 10, 0.2); }
+      #search-box.dark { color: #ffffff; }
+      #search-box.dark .card { color: #121419; }
+      #search-box.dark .back { clip-path: path(evenodd, "M0 0H1080V1920H0Z M94 50H986A64 64 0 0 1 1050 114V886A64 64 0 0 1 986 950H94A64 64 0 0 1 30 886V114A64 64 0 0 1 94 50Z"); }
+      #search-box.dark .bg { background: linear-gradient(172deg, #2B3245 0%, #1A1F2E 50%, #0D0F17 100%); }
+      #search-box.dark .glow { top: 690px; height: 1100px; background: radial-gradient(closest-side, rgba(128, 150, 225, 0.5), rgba(128, 150, 225, 0)); }
+      #search-box .floor, #search-box .rise { display: none; position: absolute; }
+      #search-box.dark .floor { display: block; left: -540px; top: 1470px; width: 2160px; height: 760px; transform: perspective(620px) rotateX(56deg); transform-origin: 50% 0; background: repeating-linear-gradient(90deg, rgba(160, 182, 255, 0.24) 0px, rgba(160, 182, 255, 0.24) 3px, rgba(160, 182, 255, 0) 3px, rgba(160, 182, 255, 0) 135px), repeating-linear-gradient(0deg, rgba(160, 182, 255, 0.24) 0px, rgba(160, 182, 255, 0.24) 3px, rgba(160, 182, 255, 0) 3px, rgba(160, 182, 255, 0) 135px); -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, #000000 22%, #000000 55%, rgba(0, 0, 0, 0) 92%); }
+      #search-box.dark .rise { display: block; left: -200px; top: 1420px; width: 1480px; height: 760px; opacity: 0.44; background: radial-gradient(closest-side, var(--accent), rgba(0, 0, 0, 0)); }
+      #search-box.dark .frame { left: 16px; top: 36px; width: 1048px; height: 928px; border-radius: 78px; border-color: #E9EBF2; box-shadow: 0 24px 40px rgba(0, 0, 0, 0.6), 0 60px 130px -10px rgba(0, 0, 0, 0.85), inset 0 6px 18px rgba(0, 0, 0, 0.4); }
+      #search-box.light .area { top: 222px; height: 524px; justify-content: center; }
+      #search-box.dark .area { top: 1004px; height: 466px; justify-content: flex-end; }
+      #search-box .card { padding: 30px 42px 24px; background: #FFFFFF; border-radius: 56px; }
+      #search-box .row { display: flex; align-items: flex-start; }
+      #search-box .lens { position: relative; flex: none; width: 62px; height: 62px; margin: 18px 30px 0 0; border: 11px solid #7A7F8C; border-radius: 50%; }
+      #search-box .lens i { position: absolute; left: 41px; top: 41px; width: 30px; height: 12px; border-radius: 6px; background: #7A7F8C; transform: rotate(45deg); }
+      #search-box .typed { flex: 1; min-width: 0; font-size: 92px; line-height: 1.14; letter-spacing: -0.022em; font-weight: 800; text-wrap: wrap; overflow-wrap: anywhere; max-height: 3.42em; overflow: hidden; }
+      #search-box .c { position: relative; }
+      #search-box .caret { position: absolute; right: -8px; top: 6%; width: 8px; height: 88%; border-radius: 4px; background: var(--accent); visibility: hidden; }
+      #search-box .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; padding-top: 20px; border-top: 3px solid #ECEDF1; }
+      #search-box .chips { display: flex; gap: 20px; }
+      #search-box .chip { width: 84px; height: 84px; border-radius: 50%; background: #F0F1F4; }
+      #search-box .go { position: relative; width: 100px; height: 100px; border-radius: 50%; background: var(--accent); box-shadow: 0 12px 24px rgba(8, 6, 18, 0.3); }
+      #search-box svg { display: block; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      #search-box .go svg { stroke: var(--on); stroke-width: 11; }
+      #search-box .tool { display: flex; align-items: center; justify-content: center; }
+      #search-box .tool svg { stroke: #6B7080; stroke-width: 8; }
+    </style>
+  </head>
+  <body>
+    <div id="search-box" data-composition-id="search-box" data-start="0" data-duration="4" data-fps="30" data-width="1080" data-height="1920">
+      <div class="st back"><div class="bg plate"></div><div class="glow plate"></div><div class="rise plate"></div><div class="floor plate"></div></div>
+      <div class="st frame plate"></div>
+      <div class="area"><div class="card plate">
+        <div class="row"><div class="lens plate"><i class="plate"></i></div><div class="typed fit" data-slot="question"></div></div>
+        <div class="foot plate"><div class="chips">
+            <div class="chip tool plate"><svg width="46" height="46" viewBox="0 0 46 46"><path d="M23 6v34M6 23h34"/></svg></div>
+            <div class="chip tool plate"><svg width="46" height="52" viewBox="0 0 46 52"><path d="M23 6c-5 0-8 3-8 8v10c0 5 3 8 8 8s8-3 8-8V14c0-5-3-8-8-8zM7 23c0 11 7 18 16 18s16-7 16-18M23 41v7"/></svg></div>
+          </div>
+          <div class="go plate"><svg width="100" height="100" viewBox="0 0 112 112"><path d="M56 82V32M35 52l21-21 21 21"/></svg></div></div>
+      </div></div>
+    </div>
+    <script>
+      (function () {
+        const v = window.__hyperframes.getVariables();
+        const root = document.getElementById("search-box");
+        const q = (s) => root.querySelector(s);
+        root.style.setProperty("--accent", v.accent);
+        root.style.fontFamily = JSON.stringify(v.font);
+        const lum = (h) => {
+          const c = [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255)
+            .map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        if (lum(v.accent) > 0.4) root.style.setProperty("--on", "#121419");
+        const stage = v.stage || "chest";
+        if (stage !== "chest") {
+          root.classList.add(stage);
+          root.querySelectorAll(".st").forEach((el) => { el.style.display = "block"; });
+        } else if (Number.isFinite(v.dy) && v.dy !== 0) {
+          q(".area").style.top = (950 + v.dy) + "px"; // 950 = the .area top in the stylesheet
+        }
+        root.querySelectorAll("[data-slot]").forEach((el) => { el.textContent = v[el.dataset.slot]; });
+        // Words shrink until they sit inside their box; run again once the real font is in.
+        const fitters = [];
+        const fit = (el, max, min, tooBig, final) => {
+          const run = () => {
+            const now = el.textContent;
+            if (final !== undefined) el.textContent = final;
+            let s = max;
+            el.style.overflowWrap = "normal";
+            el.style.fontSize = s + "px";
+            while (s > min && (el.scrollWidth > el.clientWidth || tooBig())) { s -= 2; el.style.fontSize = s + "px"; }
+            if (el.scrollWidth > el.clientWidth) el.style.overflowWrap = "anywhere";
+            if (final !== undefined) el.textContent = now;
+          };
+          fitters.push(run);
+          run();
+        };
+        const tl = gsap.timeline({ paused: true });
+        const at = (t) => Math.max(0, Number(t) || 0);
+        const pop = (el, t, more) => tl.fromTo(el,
+          Object.assign({ opacity: 0, y: 0, scale: 0.8, rotationX: -34, transformPerspective: 1500, transformOrigin: "50% 100%" }, more),
+          { opacity: 1, y: 0, x: 0, scale: 1, rotationX: 0, rotation: 0, duration: 0.46, ease: "back.out(1.5)" }, at(t));
+        const card = q(".card"), typed = q(".typed");
+        const text = String(v.question);
+        typed.textContent = "";
+        const chars = [];
+        text.split(" ").forEach((word, i, all) => {
+          const w = document.createElement("span");
+          if (word.length < 14) w.style.whiteSpace = "nowrap";
+          Array.from(word + (i < all.length - 1 ? " " : "")).forEach((c) => {
+            if (c === " ") { typed.appendChild(w); typed.appendChild(document.createTextNode(" ")); return; }
+            const s = document.createElement("span");
+            s.className = "c";
+            s.textContent = c;
+            const caret = document.createElement("i");
+            caret.className = "caret plate";
+            s.appendChild(caret);
+            w.appendChild(s);
+            chars.push({ s: s, caret: caret });
+          });
+          if (i === all.length - 1) typed.appendChild(w);
+        });
+        fit(typed, stage === "chest" ? 92 : 108, 60, () => card.offsetHeight > (stage === "chest" ? 405 : stage === "dark" ? 455 : 500));
+        pop(card, 0);
+        const end = Math.max(0.7, at(v.t1));
+        const step = (end - 0.25) / Math.max(1, chars.length);
+        chars.forEach((c, i) => {
+          tl.set(c.s, { visibility: "hidden" }, 0);
+          tl.set(c.s, { visibility: "visible" }, 0.25 + step * i);
+          tl.set(c.caret, { visibility: "visible" }, 0.25 + step * i);
+          if (i < chars.length - 1) tl.set(c.caret, { visibility: "hidden" }, 0.25 + step * (i + 1));
+        });
+        const go = q(".go");
+        tl.fromTo(go, { scale: 1 }, { scale: 0.82, duration: 0.1, ease: "power2.in", immediateRender: false }, end + 0.12);
+        tl.fromTo(go, { scale: 0.82 }, { scale: 1, duration: 0.32, ease: "back.out(3)", immediateRender: false }, end + 0.22);
+        if (stage !== "chest") tl.fromTo(q(".frame"), { scale: 1.05 }, { scale: 1, duration: 0.4, ease: "power3.out" }, 0);
+        const family = JSON.stringify(v.font);
+        Promise.all([700, 800, 900].map((w) => document.fonts.load(w + " 100px " + family)))
+          .then(() => fitters.forEach((run) => run()));
+        window.__timelines = window.__timelines || {};
+        window.__timelines["search-box"] = tl;
+      })();
+    </script>
+  </body>
+</html>

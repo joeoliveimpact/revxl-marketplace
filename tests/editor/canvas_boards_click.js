@@ -14,6 +14,7 @@
 //   {do: "read"}                  push the DOM facts below onto reads
 //   {do: "readJson", path}        snapshot a saved JSON file after a completed save
 //   {do: "readExists", path}      snapshot whether a file exists
+//   {do: "writeJson", path, json} write a file while the page stays open (another program's work)
 // Prints {reads, errors} as JSON. On a timeout or error: also {error, last} and exit code 1.
 "use strict";
 const fs = require("fs");
@@ -27,20 +28,20 @@ function readPage() {
   return {
     empty: !!q("#empty") && q("#empty").checkVisibility(),
     status: st ? {state: st.getAttribute("data-state"), text: st.textContent.trim()} : null,
-    timeline: all("#timeline .tl-beat").map(e => ({beat:e.dataset.beat, number:q('.tl-number', e).textContent,
-      time:q('.tl-time', e).textContent, label:e.getAttribute('aria-label'), sketch:q('[role=img]', e).getAttribute('aria-label'),
-      current:e.getAttribute('aria-current'), flagged:!!q('.flag-dot', e)})),
-    timelineRole: q('#timeline')?.getAttribute('role'),
-    strongBeats: all('#timeline .strong-beat-mark').map(e => ({time:e.dataset.timeS,
+    timeline: all("#storyboard .tile").map(e => ({beat:e.dataset.beat, number:q('.tl-number', e).textContent,
+      label:e.getAttribute('aria-label'), name:q('.tile-name', e).textContent, flagged:!!q('.flag-dot', e)})),
+    strongBeats: all('#storyboard .strong-beat-mark').map(e => ({time:e.dataset.timeS,
       role:e.getAttribute('role'), hidden:e.getAttribute('aria-hidden'), title:e.title,
       label:e.getAttribute('aria-label'), owner:e.closest('button').getAttribute('aria-label')})),
     focus: q('#focus-h')?.textContent,
     focusText: q('#focus')?.textContent,
     reason: q('.flag-reason')?.textContent || null,
-    progress: q('#review-progress')?.textContent,
+    intro: q('#intro')?.textContent,
+    open: !!q('#sheet')?.open,
     active: document.activeElement?.id,
     activeBeat: document.activeElement?.matches('.tl-beat') ? document.activeElement.dataset.beat : null,
     moreOpen: q('#more')?.open,
+    fixOpen: q('#fix')?.open,
     punchinNote: q('#punchin-layout-note') ? !q('#punchin-layout-note').hidden : null,
     rows: all("#focus[data-beat]").map((tr) => ({
       beat: tr.dataset.beat, layout: q('.layout-choice[aria-pressed=true]', tr)?.dataset.layout, value: val(q("input[name=value]", tr)),
@@ -84,18 +85,6 @@ function readPage() {
     lock: q("#lock") ? {disabled: q("#lock").disabled} : null,
     locked: !!q("#directions") && q("#directions").classList.contains("locked"),
     localStorage: localStorage.length,
-    focusLayout: q('#focus .focus-columns') ? (() => {
-      const rect = s => {
-        const r = q(s).getBoundingClientRect();
-        return {left:r.left, right:r.right, top:r.top, bottom:r.bottom, width:r.width};
-      };
-      return {sketch:rect('#focus .focus-sketch .sketch'), meta:rect('#focus .focus-meta'),
-        columns:rect('#focus .focus-columns'),
-        pickerBottom:rect('#focus .layout-picker').bottom + scrollY,
-        usableHeight:q('.bar').getBoundingClientRect().top,
-        rest:[...q('#focus .focus-content').children].filter(e => !e.matches('.focus-meta') && e.checkVisibility())
-          .map(e => { const r=e.getBoundingClientRect(); return {left:r.left, right:r.right, top:r.top}; })};
-    })() : null,
     narrow: {
       width: innerWidth, pageFits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
       notesVisible: all('#focus textarea[name=note]').every(e => {
@@ -120,7 +109,7 @@ function readPage() {
     async function reveal(sel) {
       await page.$eval(sel, e => {
         for (let p=e.parentElement; p; p=p.parentElement)
-          if (p.matches('details.advanced-controls, details.more-controls')) p.open=true;
+          if (p.matches('details')) p.open=true;
       });
     }
     for (const [i, a] of job.actions.entries()) {
@@ -145,7 +134,7 @@ function readPage() {
         if (a.sel === "#send") await page.waitForSelector("#send:not([disabled])");
         await page.$eval(a.sel, (e) => {
           for (let p=e.parentElement; p; p=p.parentElement)
-            if (p.matches("details.advanced-controls, details.more-controls") && !(e.matches('summary') && e.parentElement === p)) p.open=true;
+            if (p.matches("details") && !(e.matches('summary') && e.parentElement === p)) p.open=true;
           e.scrollIntoView({block: "center"});
         });
         await page.click(a.sel);
@@ -189,6 +178,10 @@ function readPage() {
         out.reads.push(await page.evaluate(readPage));
       } else if (a.do === "readJson") {
         out.reads.push({json:JSON.parse(fs.readFileSync(a.path, 'utf8'))});
+      } else if (a.do === "screenshot") {
+        await page.screenshot({path: a.path, fullPage: !!a.full});
+      } else if (a.do === "writeJson") {
+        fs.writeFileSync(a.path, JSON.stringify(a.json));
       } else if (a.do === "readExists") {
         out.reads.push({exists:fs.existsSync(a.path)});
       } else if (a.do === "key") {
@@ -200,28 +193,6 @@ function readPage() {
         await page.evaluate(() => {
           for (const key of Object.keys(localStorage)) if (key.startsWith('beat-map-seen:')) localStorage.removeItem(key);
         });
-      } else if (a.do === "keyboardReview") {
-        const reached = new Set();
-        await page.focus('#timeline .tl-beat');
-        for (let n=0; n<300; n++) {
-          const kind = await page.evaluate(() => {
-            const e = document.activeElement;
-            if (e.matches('.tl-beat')) return 'timeline';
-            if (e.matches('.layout-choice')) return 'layout';
-            if (e.matches('#more > summary')) return 'more';
-            if (e.id === 'edit-style') return 'style';
-            return e.id;
-          });
-          reached.add(kind);
-          if (['timeline','layout','more','prev-beat','ok-beat','style','needs','send'].every(k => reached.has(k))) break;
-          await page.keyboard.press('Tab');
-        }
-        if (!['timeline','layout','more','prev-beat','ok-beat','style','needs','send'].every(k => reached.has(k)))
-          throw new Error('Tab missed review controls: ' + [...reached].join(','));
-        const order = [...reached];
-        if (!(order.indexOf('more') < order.indexOf('style') && order.indexOf('style') < order.indexOf('needs') &&
-              order.indexOf('needs') < order.indexOf('send')))
-          throw new Error('Tab order must reach focus, style, needs, Send: ' + order.join(','));
       } else {
         throw new Error("unknown action");
       }

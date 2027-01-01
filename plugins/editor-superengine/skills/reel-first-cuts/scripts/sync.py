@@ -67,8 +67,11 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except Exception as e:
-        print("the recordings could not be synced: " + str(e).strip().splitlines()[0], file=sys.stderr)
-        sys.exit(2)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared"))
+    from heavy_job import working_run
+    with working_run("Lining up your recordings"):
+        try:
+            sys.exit(main())
+        except Exception as e:
+            print("the recordings could not be synced: " + str(e).strip().splitlines()[0], file=sys.stderr)
+            sys.exit(2)

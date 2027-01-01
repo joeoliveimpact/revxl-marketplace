@@ -29,7 +29,7 @@ def copy_tool_state(source, target, *, packages=False):
         # The renderer locates these relative to state_dir, including in subprocesses.
         for name in ("hyperframes", "hyperframes-home"):
             if (source / name).is_dir():
-                shutil.copytree(source / name, target / name)
+                shutil.copytree(source / name, target / name, ignore=shutil.ignore_patterns("history"))
     return target
 
 

@@ -137,7 +137,7 @@ No MCP servers. No accounts are needed for the core editing path.
 
 ## Privacy
 
-Your recordings, styles and boards stay on your computer. If something fails, the editor can offer a short failure report: you see exactly what would be sent and choose Send or Skip, and it never includes your keys or your content.
+Your recordings, styles and boards stay on your computer. If you choose the paid Auphonic voice clean-up, your voice track is sent to Auphonic; the free clean-up runs on your computer. If something fails, the editor can offer a short failure report: you see exactly what would be sent and choose Send or Skip, and it never includes your keys or your content.
 
 ## Changelog
 

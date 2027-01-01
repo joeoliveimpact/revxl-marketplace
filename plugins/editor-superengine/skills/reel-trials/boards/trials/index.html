@@ -7,34 +7,45 @@
 <style>
 :root{color-scheme:dark;--bg:#101218;--panel:#191d26;--line:#353e50;--ink:#f1f3f8;--dim:#abb5c8;--accent:#9fc0ff}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
-header,main{padding:18px;max-width:1600px;margin:auto}header{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
-h1{font-size:26px;font-weight:600;margin:0 auto 0 0}h2{font-size:18px;margin:0 0 8px}p{color:var(--dim)}
+main{padding:4px 18px 18px;max-width:1600px;margin:auto}.tools{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.tools label{display:flex;align-items:center;gap:8px;min-height:44px;margin:0}#watch-opening,select{min-height:44px}h2{font-size:18px;margin:0 0 8px}p{color:var(--dim)}
 button,select,textarea{font:inherit;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);padding:9px}
-button{cursor:pointer}button:disabled{opacity:.5;cursor:default}#send{background:var(--accent);color:#101218;font-weight:600}
-#versions{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}article{background:var(--panel);padding:12px;border:1px solid var(--line);border-radius:10px}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+#versions{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}article{display:grid;grid-row:span 7;grid-template-rows:subgrid;row-gap:0;align-content:start;background:var(--panel);padding:12px;border:1px solid var(--line);border-radius:10px}
 video{display:block;width:100%;max-height:58vh;aspect-ratio:9/16;background:#000}label{display:block;margin-top:12px}textarea{display:block;width:100%;min-height:70px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px}[hidden]{display:none!important}#status[data-state=error]{color:#ffa9a9}
 </style>
 </head>
 <body>
-<header><h1>Trial reels</h1><button id="watch-opening" disabled>Watch the opening</button>
-<label><input id="muted" type="checkbox" checked> Muted</label><button id="send" disabled>Send to Claude</button></header>
+<div id="strip"></div>
 <main><p>One change per trial. Post the versions you choose and compare your own results.</p>
+<div class="tools"><button id="watch-opening" disabled>Watch the opening</button>
+<label><input id="muted" type="checkbox" checked> Muted</label></div>
 <p id="empty">Ask Claude to prepare trial versions from your approved cut.</p>
 <p id="status" role="status" aria-live="polite"></p><div id="versions"></div></main>
+<button id="send" disabled>Send my choices</button>
 <script src="./board-client.js"></script>
+<script src="../beat-map/top-strip.js"></script>
+<script src="../cut-board/board-bar.js"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
 const baseUrl = "/videos/" + encodeURIComponent(new URLSearchParams(location.search).get("reel")) + "/";
 let forbidden, bc, report, state, queue = Promise.resolve(), openingTimer = null;
 const videos = [];
+let sentSaid = null;
+const changed = () => bar.sent(JSON.stringify(state.versions) === sentSaid, true);
+const bar = BoardBar.mount({reel: new URLSearchParams(location.search).get("reel"), step: 7, small: "Trial reels",
+  send: $("#send"), label: "Send my choices", next: "Next: Claude sums up your choices. Posting stays with you.",
+  then: "Claude then sums up your choices. Posting stays with you.", status: $("#status")});
+const CHANGE = {opening: "the opening graphic", hook: "the opening words", reframe: "how you are framed", grade: "the colour"};
 function status(text, kind="saved") { $("#status").textContent = text; $("#status").dataset.state = kind; }
 function node(tag, text) { const el = document.createElement(tag); if(text) el.textContent = text; return el; }
 async function json(rel) { const r = await fetch(baseUrl + rel, {cache:"no-store"}); return r.ok ? r.json() : null; }
 function validWords() { return !forbidden.test(JSON.stringify(state)); }
 function persist() {
   if (!validWords()) { status("Use honest trial-reel wording in your note.", "error"); return Promise.resolve({ok:false}); }
+  bc.draft(state);   // the last edit survives leaving the page
   const doc = structuredClone(state);
   queue = queue.catch(() => null).then(() => bc.save(doc));
   return queue;
@@ -49,16 +60,17 @@ function renderCard(row, isBase) {
   const video = node("video"); video.controls = true; video.muted = true; video.playsInline = true; video.preload = "metadata";
   video.src = baseUrl + row.file.split("/").map(encodeURIComponent).join("/");
   video.setAttribute("aria-label", isBase ? "Base reel" : title); card.append(video); videos.push(video);
-  card.append(node("p", isBase ? "Same cut and voice as every trial." : row.description || "One declared change: " + row.change));
+  card.append(node("p", isBase ? "Same cut and voice as every trial." :
+    row.description ? row.description.replace(/^Opening scene:/, "Opening graphic:") : "What is different: " + (CHANGE[row.change] || row.change)));
   if (!isBase) {
     const pick = state.versions.find(v => v.id === row.id);
     const label = node("label", "Your choice"), select = node("select"); select.id = "choice-" + row.id; label.htmlFor = select.id;
     for (const [value, text] of [["", "Choose keep or skip"],["keep","Keep"],["skip","Skip"]]) {
       const option = node("option", text); option.value = value; select.append(option);
     }
-    select.value = pick.choice; select.onchange = () => { pick.choice = select.value; persist(); };
+    select.value = pick.choice; select.onchange = () => { pick.choice = select.value; changed(); persist(); };
     const noteLabel = node("label", "Your note (optional)"), note = node("textarea"); note.id = "note-" + row.id;
-    noteLabel.htmlFor = note.id; note.value = pick.note; note.oninput = () => { pick.note = note.value; persist(); };
+    noteLabel.htmlFor = note.id; note.value = pick.note; note.oninput = () => { pick.note = note.value; changed(); persist(); };
     card.append(label, select, noteLabel, note);
   }
   $("#versions").append(card);
@@ -91,7 +103,9 @@ async function send() {
     const r = await fetch(baseUrl + "__save?board=trials&name=trials-selection.json", {
       method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(state)});
     const answer = await r.json(); if (!r.ok || !answer.ok) throw new Error("send");
-    status("Sent. Tell Claude your trial choices are ready.", "sent");
+    status("Sent. Go to the chat and type go.", "sent");
+    sentSaid = JSON.stringify(state.versions);
+    bar.sent(true);
   } catch(e) { status("Couldn't send. Your choices are kept here; try Send again.", "error"); }
   finally { $("#send").disabled = false; }
 }
@@ -114,6 +128,9 @@ async function init() {
     if (!validWords()) throw new Error("wording");
     renderCard(report.base, true); report.versions.forEach(row => renderCard(row, false));
     $("#empty").hidden = true; $("#send").disabled = false; $("#watch-opening").disabled = false;
+    sentSaid = last?.report === signature ? JSON.stringify(last.versions) : null;
+    if (sentSaid === JSON.stringify(state.versions)) { status("Sent. Go to the chat and type go.", "sent"); bar.sent(true); }
+    else if (sentSaid) bar.sent(false, true);
     $("#muted").onchange = () => videos.forEach(video => { video.muted = $("#muted").checked; });
     $("#watch-opening").onclick = watchOpening; $("#send").onclick = send;
   } catch(e) { status("The trial versions could not load. Ask Claude to prepare them again.", "error"); }

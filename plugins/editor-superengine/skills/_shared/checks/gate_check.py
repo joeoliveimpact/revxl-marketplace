@@ -203,7 +203,9 @@ def _visible_holds(start, end, beats, track, rate):
             if event[0] > frame:
                 break
             layout = event[3]
-        covered = any(beat.get("scene") or beat.get("broll") for beat in active)
+        # A line with `you` front, box or below draws the speaker's cutout over its pictures, so they're on screen.
+        covered = (any(beat.get("scene") or beat.get("broll") for beat in active)
+                   and not any(beat.get("you") in ("front", "box", "below") for beat in active))
         if layout not in ("full", "split", "stack", "pip", "overlay"):
             raise ValueError("unknown layout")
         if covered and layout != "pip":

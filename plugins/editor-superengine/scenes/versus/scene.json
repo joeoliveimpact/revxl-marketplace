@@ -1,0 +1,71 @@
+{
+  "id": "versus",
+  "category": "callout",
+  "kind": "overlay",
+  "slots": {
+    "no": {
+      "maxChars": 30,
+      "default": "read your page",
+      "required": true,
+      "hint": "the thing that is wrong, as said"
+    },
+    "yes": {
+      "maxChars": 30,
+      "default": "they scan it",
+      "required": true,
+      "hint": "the thing that is right, as said"
+    }
+  },
+  "dur": [
+    1.5,
+    12
+  ],
+  "params": {
+    "t1": {
+      "type": "number",
+      "default": 0.6,
+      "min": 0,
+      "max": 30,
+      "hint": "the second the first thing is said"
+    },
+    "t2": {
+      "type": "number",
+      "default": 1.8,
+      "min": 0,
+      "max": 30,
+      "hint": "the second the other thing is said"
+    },
+    "stage": {
+      "type": "string",
+      "default": "chest",
+      "enum": [
+        "chest",
+        "light",
+        "dark"
+      ],
+      "hint": "chest = a card over you; light or dark = full screen with you in a window"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#2457F5"
+    },
+    "font": {
+      "type": "string",
+      "default": "Inter"
+    },
+    "quiet": {
+      "type": "boolean",
+      "default": true,
+      "hint": "the card says the words, so the captions stay off this line"
+    },
+    "dy": {
+      "type": "number",
+      "default": 0,
+      "min": -1400,
+      "max": 1400,
+      "hint": "moves the card up (negative) or down, in pixels; set automatically to keep it off your face"
+    }
+  },
+  "source": "editor-superengine original",
+  "licence": "own"
+}

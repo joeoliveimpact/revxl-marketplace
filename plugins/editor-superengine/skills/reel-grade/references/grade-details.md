@@ -1,7 +1,7 @@
 # Grade details: what the page shows, what the bake writes, and the ffmpeg pass
 
 Background for reel-grade. SKILL.md has the steps; this file explains the three places a grade can go wrong
-between the Grade Board and the graded video.
+between the Grade Board (Colour) and the graded video.
 
 ## One set of numbers
 

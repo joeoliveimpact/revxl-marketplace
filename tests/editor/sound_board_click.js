@@ -1,10 +1,11 @@
 // node tests/editor/sound_board_click.js <puppeteer-core.js> <chrome> <job.json>
 // Drives the Sound Board for sound_board_test.py. job = {url, userDataDir, actions:[...]}:
-//   {do: "goto"}                  open job.url, wait for the cue rows
-//   {do: "frame", sel}            click nothing; switch every later action into the iframe at sel, wait for its cue rows
+//   {do: "goto"}                  open job.url, wait for the sound rows, then show the list (before: true stays on
+//                                 the "Play it once" screen; noRows: true waits for nothing)
+//   {do: "frame", sel}            switch every later action into the iframe at sel, wait for its rows, show the list
 //   {do: "click", sel}            centre it, then click (inside the current frame)
 //   {do: "dialog", accept}        answer every later confirm() with OK (true) or Cancel (false)
-//   {do: "gain", row, db}         drag-equivalent on a cue's volume slider: set it, fire "input"
+//   {do: "gain", row, db}         drag-equivalent on sound <row>'s loudness slider (Fine-tune): set it, fire "input"
 //   {do: "set", sel, value}       set any input's value, fire "input" then "change"
 //   {do: "waitFor", sel}          wait until sel exists; {do: "waitNone", sel} wait until it doesn't
 //   {do: "waitSaved"}             wait for "Saved ..." in the save status (not pending, not an error)
@@ -13,6 +14,7 @@
 //   {do: "read"}                  push the board's rows + status lines onto reads
 //   {do: "fetchState"}            push /videos/<reel>/sound-board.state.json (null on 404) onto reads
 //   {do: "eval", js}              evaluate the expression js in the current frame, push its value onto reads
+//   {do: "run", js}               the same, pushing nothing
 //   {do: "waitTrue", js}          wait until the expression js is truthy in the current frame
 //   {do: "drag", sel, dx, dy}     press the mouse near the top of sel (page frame only), move by dx/dy, release
 // Prints {reads, errors, dialogs} as JSON. On a timeout or error: also {error, last} and exit code 1.
@@ -23,13 +25,14 @@ const {pathToFileURL} = require("url");
 function readBoard() {
   const t = (s) => { const e = document.querySelector(s); return e ? e.textContent.trim() : null; };
   return {
-    rows: [...document.querySelectorAll("#cuebody tr.cuerow")].map((tr) => ({
-      beat: tr.querySelector(".beat").firstChild.textContent.trim(),
-      state: tr.classList.contains("keep") ? "keep" : tr.classList.contains("rej") ? "rej" : null,
-      gain: tr.querySelector("input[type=range]").value,
-      time: tr.querySelector("input[type=number]").value,
-      tips: [...tr.querySelectorAll(".tip")].map((d) => d.textContent.trim())})),
-    savest: t("#savest"), sendmsg: t("#sendmsg"), counts: t("#counts"),
+    rows: typeof CUES === "undefined" ? [] : CUES.map((c) => ({
+      beat: c.beat, state: c.state, gain: String(cueLevel(c).gain), time: c.time.toFixed(3),
+      tips: tipsFor(c)})),
+    shown: [...document.querySelectorAll("#rows li.cuerow")].map((li) => ({ids: li.dataset.ids,
+      name: li.querySelector(".name").textContent, sub: li.querySelector(".sub").textContent,
+      button: li.querySelector(".sw").textContent, off: li.classList.contains("off")})),
+    view: typeof view === "undefined" ? null : view,
+    savest: t("#savest"), sendmsg: t("#sendmsg"),
     gone: !!document.getElementById("board-server-gone"),
     music: document.getElementById("musiclist") && {
       lines: [...document.querySelectorAll("#musiclist .mline")].map((l) => l.textContent.trim()),
@@ -70,23 +73,34 @@ function readBoard() {
       if (a.do === "goto") {
         await page.goto(job.url, {waitUntil: "load"});
         ctx = page;
-        if (!a.noRows) await page.waitForSelector("#cuebody tr.cuerow");
+        if (!a.noRows) {
+          await page.waitForSelector("#rows li");
+          if (!a.before) await page.evaluate(() => setView("list"));
+        }
       } else if (a.do === "frame") {
         const h = await page.waitForSelector(a.sel);
         ctx = await h.contentFrame();
-        await ctx.waitForSelector("#cuebody tr.cuerow");
+        await ctx.waitForSelector("#rows li");
+        if (!a.before) await ctx.evaluate(() => setView("list"));
       } else if (a.do === "click") {
         await ctx.$eval(a.sel, (e) => {
           for (let p=e.parentElement; p; p=p.parentElement) if (p.matches("details.advanced-controls")) p.open=true;
           e.scrollIntoView({block: "center"});
         });
+        // the bar is fixed inside the board: in the hub, the user scrolls the hub page until the frame's foot shows
+        if (ctx !== page && await ctx.$eval(a.sel, (e) => !!e.closest("footer")))
+          await (await ctx.frameElement()).evaluate((f) => f.scrollIntoView({block: "nearest"}));
         await ctx.click(a.sel);
       } else if (a.do === "dialog") {
         accept = !!a.accept;
       } else if (a.do === "gain") {
-        await ctx.$eval(`#cuebody tr.cuerow:nth-child(${a.row}) input[type=range]`, (e, db) => {
+        await ctx.evaluate((row, db) => {
+          const back = view;
+          focusIdx = row - 1; setView("fine");
+          const e = document.getElementById("level");
           e.value = String(db); e.dispatchEvent(new Event("input", {bubbles: true}));
-        }, a.db);
+          setView(back);
+        }, a.row, a.db);
       } else if (a.do === "set") {
         await ctx.$eval(a.sel, (e, v) => {
           e.value = String(v); e.dispatchEvent(new Event("input", {bubbles: true})); e.dispatchEvent(new Event("change", {bubbles: true}));
@@ -101,10 +115,10 @@ function readBoard() {
           return s && s.className === "" && s.textContent.startsWith("Saved");
         }, {polling: 100});
       } else if (a.do === "waitSent") {
-        await ctx.waitForFunction(() => /written to|SEND FAILED/.test(document.querySelector("#sendmsg").textContent),
-                                  {polling: 100});
-        const msg = await ctx.$eval("#sendmsg", (e) => e.textContent);
-        if (msg.includes("SEND FAILED")) throw new Error(msg);
+        await ctx.waitForFunction(() => !document.querySelector("#sent-panel").hidden
+                                  || document.querySelector("#sendmsg").className === "err", {polling: 100});
+        const msg = await ctx.$eval("#sendmsg", (e) => e.className === "err" ? e.textContent : "");
+        if (msg) throw new Error(msg);
       } else if (a.do === "sleep") {
         await new Promise((r) => setTimeout(r, a.ms));
       } else if (a.do === "read") {
@@ -115,6 +129,8 @@ function readBoard() {
           const r = await fetch("/videos/" + encodeURIComponent(reel) + "/sound-board.state.json", {cache: "no-store"});
           return r.ok ? r.json() : null;
         }));
+      } else if (a.do === "run") {
+        await ctx.evaluate(a.js);
       } else if (a.do === "eval") {
         out.reads.push(await ctx.evaluate(a.js));
       } else if (a.do === "drag") {

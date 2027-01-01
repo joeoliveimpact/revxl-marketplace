@@ -36,10 +36,10 @@ Show every grouped block line, help you make the named change, then make the pre
 Warnings are suggestions: explain the suggested improvement and let the user
 choose. Pacing and dead zones never block.
 
-If a caption covers your face under an overlay card or hook-title scene, on the Look Picker open Advanced controls
-and untick "Captions under small overlays", then Send and make a new preview. For a plain hook, follow the check's
+If a caption covers your face under an overlay card or hook-title scene, on Captions (the Look Picker) open Advanced controls
+and untick "Captions under small cards", then Send, type go and make a new preview. For a plain hook, follow the check's
 advice: it only says to shorten the hook to one line when re-placing every blocked caption with that height clears it.
-Otherwise, or without an overlay, choose "No captions" on the Look Picker, then Send and make a new preview.
+Otherwise, or without an overlay, choose "No captions" on the Look Picker, then Send, type go and make a new preview.
 
 If the user says a flagged freeze is intentional, Claude records that specific
 moment in `work/qa-ok.json` as `{"allow":[{"check":"frozen","at":<s>}]}`,

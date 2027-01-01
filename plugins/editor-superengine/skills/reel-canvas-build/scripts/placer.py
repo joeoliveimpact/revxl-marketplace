@@ -228,12 +228,13 @@ def one_line_hook_clears(ctx, spans):
     return True
 
 
-def load_ctx(reel_dir, hook=None):
-    """Load existing JSON and layout partials only; no probe, render or new work file."""
+def load_ctx(reel_dir, hook=None, *, track=None, send=None):
+    """Load existing JSON and layout partials only; no probe, render or new work file.
+    track/send: ones not saved yet (the Beat Map previews)."""
     reel = Path(reel_dir)
-    track = _read(reel / styles.TRACK)
+    track = _read(reel / styles.TRACK) if track is None else track
     cuts = _read(reel / "work/cuts.json")
-    send = _read(reel / styles.SEND)
+    send = _read(reel / styles.SEND) if send is None else send
     segments = [(s["out_in_f"], s["out_out_f"]) for s in cuts["segments"]]
     if not segments or segments[0][0] != 0 or any(
             not isinstance(a, int) or not isinstance(e, int) or a >= e for a, e in segments
@@ -260,6 +261,8 @@ def load_ctx(reel_dir, hook=None):
     for move in track["tweens"]:
         if move["prop"] == "layout":
             names.update((move["from"], move["to"]))
+    world = compose.world_face_slots(send["beats"], reel)
+    names.update(name for _, _, name in world)  # a full-screen look's window is nobody's beat layout
     layouts = {name: compose.layout(name, 1) for name in sorted(names)}
     stills, hooks = [], []
     beats = send["beats"]
@@ -276,7 +279,8 @@ def load_ctx(reel_dir, hook=None):
         stills.extend((b["start_f"], b["end_f"], _plate(layouts[b["layout"]]["plate"]),
                        f"{b['layout']} card plate") for b in beats if b["layout"] != "full")
     return {"reel_dir": reel, "track": track, "segments": segments, "beats": beats, "fps": rate,
-            "world_slots": compose.world_face_slots(beats, reel),
+            "world_slots": world,
+            "you_slots": compose.you_slots(send["beats"], reel),
             "master_size": (WIDTH, HEIGHT), "boxes": boxes, "median_box": median,
             "layouts": {name: tuple(lay["box"]) for name, lay in layouts.items()},
             "stills": stills, "hooks": hooks, "notes": [], "broll_bands": broll_bands.read_cache(reel)}
@@ -353,6 +357,8 @@ def head_box_at(ctx, f0, f1):
     events = {k["f"] for k in track["keys"]}
     events.update(t[k] for t in track["tweens"] for k in ("start_f", "end_f"))
     events.update(f for a, e, _ in ctx.get("world_slots", []) for f in (a, e))
+    you = ctx.get("you_slots", [])  # lines that draw the cutout: its head, not the camera picture's
+    events.update(f for a, e, _ in you for f in (a, e))
     mapped = []
     for i, (a, e) in enumerate(ctx["segments"]):
         lo, hi = max(f0, a), min(f1, e - 1)
@@ -360,6 +366,10 @@ def head_box_at(ctx, f0, f1):
             continue
         box = ctx["boxes"].get(i) or ctx["median_box"]
         for frame in sorted({lo, hi} | {f for f in events if lo <= f <= hi}):
+            drawn = next((head for start, end, head in you if start <= frame < end), None)
+            if drawn is not None:
+                mapped.append(drawn)
+                continue
             for scale, origin, layout in product(*(_options(ctx, p, frame) for p in ("scale", "origin", "layout"))):
                 mapped.append(_map(box, layout, scale, origin))
     return _union(mapped)
@@ -409,7 +419,7 @@ def speaker_hidden(ctx, start_f, end_f):
     covered = 0
     for beat in ctx.get("beats", []):
         clip = beat.get("broll")
-        if clip and beat.get("layout") == "full" and clip.get("fit") == "cover":
+        if clip and beat.get("layout") == "full" and clip.get("fit") == "cover" and not compose.you_shown(beat):
             covered += max(0, min(end_f + 1, beat["end_f"]) - max(start_f, beat["start_f"]))
     return covered * 2 > end_f - start_f + 1
 
@@ -421,8 +431,9 @@ def _broll_profiles(ctx, start_f, end_f):
     for beat in ctx.get("beats", []):
         clip = beat.get("broll")
         overlap = min(end_f + 1, beat["end_f"]) - max(start_f, beat["start_f"])
-        if overlap <= 0 or not clip or beat["layout"] != "full" or clip["fit"] != "cover":
-            continue
+        if (overlap <= 0 or not clip or beat["layout"] != "full" or clip["fit"] != "cover"
+                or clip.get("place", "full") != "full" or compose.you_shown(beat)):
+            continue  # a placed clip or a cutout: the full-frame detail measure doesn't describe the picture
         entry = cache.get(broll_bands.beat_key(beat))
         if entry is None:
             continue
@@ -492,6 +503,7 @@ def place(ctx, start_f, end_f, band_h=134):
     hook = active_hook(ctx, start_f)
     stills = [box for a, e, box, label in ctx["stills"]
               if (hook is not None or label == "highlighted sentence") and start_f < e and end_f >= a]
+    stills += [box for a, e, box in ctx.get("graphics", ()) if start_f < e and end_f >= a]
     x0, top, x1, bottom = SAFE
     last_y = bottom - band_h
     if last_y >= top:
@@ -534,7 +546,8 @@ def place(ctx, start_f, end_f, band_h=134):
                 clear_stills.append((overlap, -y, box))
         overlap, _, box = min(clear_stills or covered)
         if not clear_stills:
-            note = (f"Captions from {_seconds(ctx, start_f, end_f)} overlap the hook title; "
+            what = "the hook title" if hook is not None else "a graphic"
+            note = (f"Captions from {_seconds(ctx, start_f, end_f)} overlap {what}; "
                     + compose.caption_advice(caption_cause(ctx, start_f, end_f)))
             if note not in ctx["notes"]:
                 ctx["notes"].append(note)

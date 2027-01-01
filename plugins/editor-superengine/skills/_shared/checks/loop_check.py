@@ -27,4 +27,4 @@ def run(ctx):
         problems = beat_schema.loops_problems(doc, timed_words=timed)
     except (OSError, ValueError, TypeError, AttributeError):
         problems = ["The open-loop ledger needs the Beat Map and this cut's timed words; restore them and Send again."]
-    return [{"check": "open-loop", "level": "block", "msg": problem, "where": "Open loops"} for problem in problems]
+    return [{"check": "open-loop", "level": "block", "msg": problem, "where": "Open questions"} for problem in problems]

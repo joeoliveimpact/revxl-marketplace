@@ -1,8 +1,8 @@
 # Moves within punch-ins
 
-These options belong to **Punch-ins on jump cuts**. Choose them in the Beat Map's
-Editing style panel and press **Send to Claude** before making the preview.
-They do not apply to Layout switches. Claude handles the settings below;
+These options belong to punch-ins on jump cuts. Choose them on the Beat Map under **More options**, **Zooms**,
+then press **Looks right, send** and type go before making the preview.
+They do not apply to **Change where you sit on screen**. Claude handles the settings below;
 the user only needs the controls and plain descriptions.
 
 ## Contents
@@ -23,7 +23,7 @@ This is `moves.opening_settle`, off unless chosen.
 
 ## Word punches
 
-Mark a word as **stress** by tapping it on the Beat Map, then choose:
+Mark a word as **stress** by tapping it on the Beat Map, then set **Zoom in on your strong words**:
 
 | Control | What it does |
 |---|---|
@@ -38,7 +38,7 @@ presets `dramatic` and `subtle`; Smooth and Snap are shapes `eased` and `hard-cu
 The `picks` are the word numbers currently marked `emph`, read when saving or
 sending, so changing the word marks changes where the punches land.
 With punches on and no stress marks, the board says:
-"Mark the words to stress first; the punches land on them." The picks stay empty.
+"Mark the words to stress first: tap a line, More options, then tap the word. The zoom lands on them." The picks stay empty.
 
 A punch starts 0.05 seconds before its word, rounded to a whole output frame and
 never before that segment starts. Its end also falls on a whole frame, by the
@@ -70,7 +70,7 @@ samples because caption placement uses them.
 
 The view steps closer two to four times, then snaps back to the shot's own size
 (normal size on an unpunched shot). Suits a word that builds emphasis. Choose
-**Steps (ratchet)** for three steps on stress words; Claude can set two or four
+**In three steps** for three steps on stress words; Claude can set two or four
 with `moves.ratchet: {picks: [word numbers], levels: 2|3|4}`. Smooth/Snap hides.
 Each hard step adds 8% of the shot's size, with 0.2 seconds between steps and
 0.3 seconds at the top. It starts with the word-punch onset rule above. Near a
@@ -81,7 +81,7 @@ punches too, the first event in that sentence keeps the punch; later ones get a 
 ## Slow push in
 
 The view moves steadily closer across one shot. Suits a line that needs growing
-attention. **Camera move → Slow push in** sets `moves.push: {segments: "all", to: 1.06}`.
+attention. **Slow zoom**, **Slowly move closer** sets `moves.push: {segments: "all", to: 1.06}`.
 Claude can name segment numbers instead, counted from 0, or set a multiplier from
 1 to 2. The scale moves from the shot's own size to that size times `to`, from
 its first frame to its last frame, with `ease: "none"` (a constant speed).
@@ -89,7 +89,7 @@ its first frame to its last frame, with `ease: "none"` (a constant speed).
 ## Slow drift (Ken Burns)
 
 The view eases closer while its zoom centre drifts sideways. Suits a quieter line.
-**Slow drift (Ken Burns)** sets `moves.ken_burns: {segments: "all", to: 1.08}`.
+**Slow zoom**, **Slowly drift** sets `moves.ken_burns: {segments: "all", to: 1.08}`.
 Claude can name shots or change `to` from 1 to 2. Scale and centre move together
 from the shot's first to last frame with `sine.inOut`; the centre starts 4% left
 of its usual position and ends 4% right, kept inside the frame. It stays inside
@@ -97,7 +97,7 @@ one shot: the effect gate blocks a move planted across a cut.
 
 ## Keep an edge in place
 
-**Keep the top of the frame** sets `moves.reframe: {segments: "all", edge: "top"}`.
+**Slow zoom**, **Keep the top of the picture** sets `moves.reframe: {segments: "all", edge: "top"}`.
 Suits a closer view where the top should stay put. Claude can name shots and use
 `bottom`, `left` or `right` instead. The centre is set hard on the first frame so
 that edge holds during zooms; without any zoom, a note says it has nothing to hold.

@@ -602,7 +602,7 @@ import(pathToFileURL(out).href).then(L => {
     .map(e => { const s = fs.statSync(path.join(dir, e.name)); return {name: e.name, kind: 'file', size: s.size, mtimeMs: s.mtimeMs} }))
   const r = {name: 'r', json: {}, probe: {}, lists: {root: list(reel), raw: list(path.join(reel, 'raw')),
     work: list(path.join(reel, 'work')), renders: list(path.join(reel, 'renders')), sound: list(path.join(reel, 'sound'))}}
-  console.log(L.isDone(L.STAGES.find(s => s.name === 'Ear pass').rule, r))
+  console.log(L.isDone(L.PARTS.find(s => s.name === 'Listen').rule, r))
 })
 """
 
@@ -691,7 +691,7 @@ def grade_for_other_recordings(scratch):
     """F4: a grade picked for other recordings is not burned in, and colour is offered again."""
     import hashlib, render
     render.footage_guard = lambda *a: None
-    said = "colour was picked for other recordings, so it comes again after the ear pass"
+    said = "colour was picked for other recordings, so it comes again after the Listen step"
 
     def go(cut_takes, grade_takes, picked_on_this_cut=False):
         reel = Path(tempfile.mkdtemp(prefix="regrade-", dir=scratch))
